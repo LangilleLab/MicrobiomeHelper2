@@ -559,6 +559,15 @@ Deactivate the environment (optional):
 conda deactivate
 ```
 
+## HMM annotation workflow
+
+Create environment and install the packages:
+```bash
+conda create -n hmm_annotation -c conda-forge -c bioconda --strict-channel-priority python=3.11 biopython clustalo hmmer raxml epa-ng gappa r-base r-castor pandas ete3 raxml-ng
+conda activate hmm_annotation
+conda install bioconda::prodigal
+```
+
 ## R packages
 
 These will need to be installed in RStudio instead of on the command line! If you have RStudio server then we recommend using this so that you don't need to copy any files across.

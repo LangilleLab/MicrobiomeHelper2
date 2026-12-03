@@ -9,7 +9,7 @@ permalink: /docs/sop-metagenome-2-taxonomy/
 
 <img src="/assets/images/Workflows_metagenome.png" alt="Metagenome overview" style="width: 100%; height: auto;">
 
-> <i class="fa-solid fa-circle-exclamation"></i> <b>Workflow status:</b> we're still working on this one at the moment. 
+> <i class="fa-solid fa-circle-exclamation"></i> <b>Workflow status:</b> we think that this all should be working but we haven't run through it with multiple projects yet. 
 {: .alert .alert-primary .p-3}
 
 ## Introduction
@@ -41,6 +41,21 @@ We are assuming here that you are already familiar with the command line and can
 
 See our [server setup tutorial](/docs/tutorials/2026-server-setup/) for more information. 
 
+## Scripts needed
+
+These can be downloaded from [here](https://kronos.pharmacology.dal.ca:8080/public_files/MH2/scripts/):
+* `get_taxonomy_dict.py`
+* `merge_kraken.py`
+* `get_taxonomic_annotation.py`
+* `collate_taxonomic_annotation.py`
+
+```bash
+wget https://kronos.pharmacology.dal.ca:8080/public_files/MH2/scripts/merge_kraken.py
+wget https://kronos.pharmacology.dal.ca:8080/public_files/MH2/scripts/get_taxonomic_annotation.py
+wget https://kronos.pharmacology.dal.ca:8080/public_files/MH2/scripts/collate_taxonomic_annotation.py
+wget https://kronos.pharmacology.dal.ca:8080/public_files/MH2/scripts/get_taxonomy_dict.py
+```
+
 ## 1. Taxonomic assignment of sequences using Kraken 2
 
 Whichever database(s) you are using for taxonomic classification, you will first need to activate the Kraken environment:
@@ -62,11 +77,13 @@ NCORES=24
 
 We recommend one with all NCBI genomes if possible, although this does require a large amount of RAM to use (equal to the database size).
 
-Our in-lab database uses an 803 GB database built using RefSeq V214 genomes (803GB; updated version of the best database described in [our paper](https://doi.org/10.1099/mgen.0.000949)): 
+Our in-lab database uses a 1.2 TB database built using RefSeq V220 genomes (updated version of the best database described in [our paper](https://doi.org/10.1099/mgen.0.000949)): 
 
 - all bacteria + archaea + viruses  
 - only complete eukaryotic genomes  
 - other adapter + plasmid sequences
+
+You can find it [here](https://kronos.pharmacology.dal.ca:8080/public_files/MH2/databases/Kraken2_RefSeqV220/).
 
 If you are unable to use this database, our testing previously found that using the largest database you are able to is best - if you are not building this yourself, then the Kraken 2 `core_nt` database from [this page](https://benlangmead.github.io/aws-indexes/k2) is best. You can download the current version at time of writing like so:
 ```bash
@@ -88,6 +105,8 @@ rm k2_gtdb_genome_reps_20250609.tar.gz
 ```
 This is ~644 GB total, but will require more storage space while being decompressed. 
 
+Note that while you will see this in our publicly available files, you will be unable to open it - this is stored here for members of our lab, but for anyone else we would like you to download from the existing location to avoid extra load on our servers :) 
+
 #### 1.1.3. Get a microeukaryote database
 
 Again, we will try to make these available soon but our database contains:
@@ -95,7 +114,9 @@ Again, we will try to make these available soon but our database contains:
     - Non-metazoan (i.e. 33208, metazoa taxonomy ID, is not in the parents)
     - Non-streptophyta (i.e. 35493, streptophyte taxonomy ID, is not in the parents)
 
-This is ~419 GB total.
+This is ~443 GB total.
+
+You can find it [here](https://kronos.pharmacology.dal.ca:8080/public_files/MH2/databases/kraken2_microeuk_RefSeqV233/). 
 
 ### 1.2. Run Kraken 2 with complete database
 
@@ -103,9 +124,9 @@ First, we'll use the Kraken 2 complete database to classify the taxa within our 
 
 First, set up the output folder names and the database location:
 ```bash
-export OUTRAW="kraken2_outraw_RefSeqV214"
-export KREPORT="kraken2_kreport_RefSeqV214"
-export KRAKEN_DB="/home/shared/RefSeqV214_5Oct2022_AllBacArcVir_CompEuk_KrakOther/"
+export OUTRAW="kraken2_outraw_RefSeqV220"
+export KREPORT="kraken2_kreport_RefSeqV220"
+export KRAKEN_DB="/home/shared/MH2/databases/Kraken2_RefSeqV220/"
 ```
 
 Then make the output directories - this step is really important because Kraken will still run if these do not exist, but no output will be saved!
@@ -133,35 +154,6 @@ And then run this step to remove the database from RAM:
 k2 clean --stop-daemon
 ```
 
-Alternative if the RefSeq V220 database looks best!
-```bash
-export OUTRAW="kraken2_outraw_RefSeqV220"
-export KREPORT="kraken2_kreport_RefSeqV220"
-export KRAKEN_DB="/bigpool/shared/kraken_databases/Kraken2_RefSeqV220/"
-```
-
-
-```bash
-mkdir $OUTRAW
-mkdir $KREPORT
-```
-
-```bash
-parallel -j 1 --eta 'k2 classify \
-                     --db $KRAKEN_DB \
-                     --use-daemon \
-                     --threads $NCORES \
-                     --output $OUTRAW/{= s:.*/::; s/_R1\.fastq$// =}.kraken \
-                     --report $KREPORT/{= s:.*/::; s/_R1\.fastq$// =}.kreport \
-                     --paired \
-                     --use-names {} {= s/_R1\.fastq$/_R2.fastq/ =}' \
-                     ::: kneaddata_out/*_R1.fastq
-```
-
-```bash
-k2 clean --stop-daemon
-```
-
 ### 1.3. Run Kraken 2 with GTDB
 
 Now let's do the same with the GTDB Kraken database. 
@@ -170,7 +162,7 @@ Set up the output folder names and the database location:
 ```bash
 export OUTRAW="kraken2_outraw_GTDBr226"
 export KREPORT="kraken2_kreport_GTDBr226"
-export KRAKEN_DB="/bigpool/shared/kraken_databases/k2_gtdb_genome_reps_20250609/"
+export KRAKEN_DB="/home/shared/MH2/databases/k2_gtdb_genome_reps_20250609/"
 ```
 
 Make the output folders:
@@ -205,7 +197,7 @@ Set up the output folder names and the database location:
 ```bash
 export OUTRAW="kraken2_outraw_MicroEukV233"
 export KREPORT="kraken2_kreport_MicroEukV233"
-export KRAKEN_DB="/bigpool/shared/kraken_databases/kraken2_microeuk_RefSeqV233/"
+export KRAKEN_DB="/home/shared/MH2/databases/kraken2_microeuk_RefSeqV233/"
 ```
 
 Make the output folders:
@@ -234,76 +226,253 @@ k2 clean --stop-daemon
 
 ## 2. Run GeCoCheck
 
-Next, we will run GeCoCheck on the classifications that we are particularly interested in. This will confirm 
+Next, we will run GeCoCheck on the classifications that we are particularly interested in - in this case, that is the GTDB and MicroEuk classifications, as we are just using the RefSeq database to determine which domain our reads belong to. This will confirm that the taxa identified by Kraken actually have reads that can map to the reference genomes. 
+
+Here, GeCoCheck is expecting you to have a metadata file that has two columns, one containing sample ID's and a second with a metadata category of interest. You should also change the `project_name` to something descriptive. You can see an example on the Github [here](https://github.com/R-Wright-1/GeCoCheck/tree/main/example_data).
+
+First, we'll activate the GeCoCheck environment:
+```bash
+conda activate GeCoCheck-v0.0.5
+```
 
 ### 2.1. On GTDB classifications
 
-Here, GeCoCheck is expecting you to have a metadata file that has two columns, one containing sample ID's and a second with a metadata category of interest. You should also change the `project_name` to something descriptive.
-
+Because we are using GTDB classifications, we need to provide the assembly summaries and already download the genomes ourselves. These are files that I modified from the Kraken taxonomy that has been used along with the GTDB metadata. These are for release 226 of GTDB and you can download these files [here](https://kronos.pharmacology.dal.ca:8080/public_files/MH2/databases/GeCoCheck/GTDB/):
 ```bash
-conda activate GeCoCheck-v0.0.5
+mkdir GeCoCheck_out_GTDBr226
+cd GeCoCheck_out_GTDBr226
+wget https://kronos.pharmacology.dal.ca:8080/public_files/MH2/databases/GeCoCheck/GTDB/assembly_summary_archaea.txt
+wget https://kronos.pharmacology.dal.ca:8080/public_files/MH2/databases/GeCoCheck/GTDB/assembly_summary_bacteria.txt
+cd ..
+```
 
-mkdir GeCoCheck_out_GTDB_r226
-cp /bigpool/shared/GeCoCheck/gtdb_genomes/assembly_summary_* GeCoCheck_out_GTDB_r226/
+You will also want to get the GTDB genomes:
+```bash
+wget https://kronos.pharmacology.dal.ca:8080/public_files/MH2/databases/GeCoCheck/GTDB/gtdb_genomes.tar.gz
+tar -xvf gtdb_genomes.tar.gz
+rm gtdb_genomes.tar.gz
+```
 
+Now we will run GeCoCheck. There are a few parameters here that we will want to set:
+```bash
+export KREPORT=kraken2_kreport_GTDBr226
+export OUTRAW=kraken2_outraw_GTDBr226
+export GENOMES=/bigpool/shared/GeCoCheck/gtdb_genomes/gtdb_genomes
+export BOWTIE2_DB=/bigpool/shared/GeCoCheck/gtdb_genomes/bowtie2_db
+export READ_LIM=57
+export PROJECT_NAME=project_name
+export METADATA=metadata.csv
+export GECO_OUT=GeCoCheck_out_GTDBr226
+export FASTQ=kneaddata_out
+```
+Note that it is not essential to set `GENOMES` or `BOWTIE2_DB`, but if you plan to run GeCoCheck on multiple projects then this may be useful to avoid needing to download these genomes every time.
+
+You can set the `READ_LIM` to anything you like, but this means that GeCoCheck will only be run on taxa with at least this many reads assigned in a single sample. I am currently recommending that you set this to be 0.001% of the average reads per sample. So if your average reads per sample (after KneadData) was 5,664,645, then 0.001% of this is 56.65, which rounds to 57.
+
+`PROJECT_NAME` will be used internally for looking at the taxa that are found within any of your samples. 
+
+And then we can run GeCoCheck:
+```bash
 coverage_pipeline.py \
             --processors $NCORES \
-            --sample_metadata metadata.csv \
-            --project_name project_name \
-            --fastq_dir kneaddata_out_rename \
-            --kraken_kreport_dir two_step_classification/kraken2_kreport_prok_rename \
-            --kraken_outraw_dir two_step_classification/kraken2_outraw_prok_rename \
-            --output_dir GeCoCheck_out_GTDB_r226 \
-            --genome_dir /bigpool/shared/GeCoCheck/gtdb_genomes/gtdb_genomes \
-            --bowtie2_db_dir /bigpool/shared/GeCoCheck/gtdb_genomes/bowtie2_db \
+            --sample_metadata $METADATA \
+            --project_name $PROJECT_NAME \
+            --fastq_dir $FASTQ \
+            --kraken_kreport_dir $KREPORT \
+            --kraken_outraw_dir $OUTRAW \
+            --output_dir $GECO_OUT \
+            --genome_dir $GENOMES \
+            --bowtie2_db_dir $BOWTIE2_DB \
             --coverage_program Bowtie2 \
-            --read_lim 100 \
+            --read_lim $READ_LIM \
             --paired \
             --grouped_samples_only
 ```
 
 Note that we are running this with the grouped_samples_only option.
 
+### 2.2. On MicroEuk V233 classifications
 
-## 2. Separation of sequences into different domains
-
-### 2.1. Get bacterial, archaeal, and unclassified sequences
-
-### 2.2. Get eukaryotic sequences
-
-### 2.2.1. Get all eukaryotic sequences
-
-### 2.2.2 Get non-metazoan sequences
-
-### 2.3. Get viral sequences
-
-## 3. Classify bacteria, archaeal, and unclassified with Kraken 2 + GTDB database
-
-### 3.1. Run Kraken 2
-
-### 3.2. Run GeCoCheck
-
-### 3.3. Filter results based on GeCoCheck output
-
-## 4. Classify non-metazoan eukaryotes with Kraken 2 + microEuk database
-
-### 4.1. Run Kraken 2
-
-### 4.2. Run GeCoCheck
-
-### 4.3. Filter results based on GeCoCheck output
-
-## 5. Collate all output
-
+Here we will do similar to above but for the MicroEuk classifications. Here the only additional thing that we will need to do is get the full Genbank assembly summary - the default is RefSeq and the MicroEuk databases uses Genbank also:
 ```bash
-collate_taxonomy.py --initial 
+mkdir GeCoCheck_out_MicroEukV233
+cd GeCoCheck_out_MicroEukV233
+wget https://ftp.ncbi.nlm.nih.gov/genomes/ASSEMBLY_REPORTS/assembly_summary_genbank.txt
+mv assembly_summary_genbank.txt assembly_summary_refseq.txt
 ```
+Note that currently we just rename the `assembly_summary_genbank.txt` to `assembly_summary_refseq.txt` to match what GeCoCheck is expecting, but I'll update this within GeCoCheck at some point in the future!
+
+Now we will run GeCoCheck. There are a few parameters here that we will want to set:
+```bash
+export KREPORT=kraken2_kreport_MicroEukV233
+export OUTRAW=kraken2_outraw_MicroEukV233
+export GENOMES=/bigpool/shared/GeCoCheck/genomes
+export BOWTIE2_DB=/bigpool/shared/GeCoCheck/bowtie2_db
+export READ_LIM=57
+export PROJECT_NAME=project_name
+export METADATA=metadata.csv
+export GECO_OUT=GeCoCheck_out_MicroEukV233
+export FASTQ=kneaddata_out
+```
+See the above notes on some of these.
+
+And then we can run GeCoCheck:
+```bash
+coverage_pipeline.py \
+            --processors $NCORES \
+            --sample_metadata $METADATA \
+            --project_name $PROJECT_NAME \
+            --fastq_dir $FASTQ \
+            --kraken_kreport_dir $KREPORT \
+            --kraken_outraw_dir $OUTRAW \
+            --output_dir $GECO_OUT \
+            --genome_dir $GENOMES \
+            --bowtie2_db_dir $BOWTIE2_DB \
+            --coverage_program Bowtie2 \
+            --read_lim $READ_LIM \
+            --paired \
+            --grouped_samples_only \
+            --all_domains
+```
+Note that the only differences here from above are the output directory and we have added the `--all_domains` flag so that we actually check the Eukaryotes.
+
+### 2.3. Other
+
+If you also used another method for assigning taxonomic classifications to viral reads then feel free to add in an additional verification step here! You should also add it in as Step 3.3. below.
+
+## 3. Filter results based on GeCoCheck output
+
+Now that we have the GeCoCheck results, we will want to filter our output files based on these.
+
+Here we're setting the read limit to 1, meaning that we only require a single read to be mapped to a genome across the samples to call this as present. This is the least stringent we can do so feel free to modify this as you see appropriate. Within GeCoCheck the default is to check for this read mapping across all samples, but you can change this to within sample grouping or within a single sample (using the `--samples_grouping` option). 
+
+Also note that we have set `--unchecked classified` below - this means that both reads classified above the species level as well as taxa with fewer than the read limit set above for the GeCoCheck `coverage_pipeline.py` run will be kept in the output. These higher taxonomic rank classifications are less likely to be problematic and you may choose to filter out taxa with < your read limit set above in downstream analyses anyway.
+
+### 3.1. On GTDB classifications
+
+First, we'll do this for the GTDB classifications. And we'll again set some parameters to start with:
+```bash
+export KREPORT=kraken2_kreport_GTDBr226/
+export OUTRAW=kraken2_outraw_GTDBr226/
+export GECO_OUT=GeCoCheck_out_GTDBr226/
+export READ_LIM=1
+export PROJECT_NAME=project_name
+export METADATA=metadata.csv
+export NEW_OUTRAW=kraken2_outraw_GTDBr226_GeCoCheck/
+export KRAKEN_DB=/home/shared/MH2/databases/k2_gtdb_genome_reps_20250609/
+```
+
+And then run this:
+```bash
+filter_kraken_outraw.py \
+            --kraken_outraw_dir $OUTRAW \
+            --gecocheck_out_dir $GECO_OUT \
+            --kraken_kreport_dir $KREPORT \
+            --koutraw_filt_dir $NEW_OUTRAW \
+            --read_limit $READ_LIM \
+            --sample_metadata $METADATA \
+            --project_name $PROJECT_NAME \
+            --unchecked classified \
+            --for_stratified_out \
+            --kraken_database $KRAKEN_DB
+```
+
+### 3.2. On MicroEuk classifications
+
+And now we'll do this for the MicroEuk classifications. And we'll again set some parameters to start with:
+```bash
+export KREPORT=kraken2_kreport_MicroEukV233/
+export OUTRAW=kraken2_outraw_MicroEukV233/
+export GECO_OUT=GeCoCheck_out_MicroEukV233/
+export READ_LIM=1
+export PROJECT_NAME=project_name
+export METADATA=metadata.csv
+export NEW_OUTRAW=kraken2_outraw_MicroEukV233_GeCoCheck/
+export KRAKEN_DB=/home/shared/MH2/databases/kraken2_microeuk_RefSeqV233/
+```
+
+And then run this:
+```bash
+filter_kraken_outraw.py \
+            --kraken_outraw_dir $OUTRAW \
+            --gecocheck_out_dir $GECO_OUT \
+            --kraken_kreport_dir $KREPORT \
+            --koutraw_filt_dir $NEW_OUTRAW \
+            --read_limit $READ_LIM \
+            --sample_metadata $METADATA \
+            --project_name $PROJECT_NAME \
+            --unchecked classified \
+            --for_stratified_out
+```
+
+## 4. Collate all output
+
+Now we can combine all of these taxonomic annotations together. We'll also want to get all of the taxonomic ranks for these reads, so the first thing we'll do is create a dictionary of all taxa using the taxonomy information that comes with each of the Kraken databases that we used:
+```bash
+python get_taxonomy_dict.py \
+              --tax_folder /bigpool/shared/kraken_databases/Kraken2_RefSeqV220/taxonomy/ \
+              --output_file Kraken2_RefSeqV220_taxa.dict
+
+python get_taxonomy_dict.py \
+              --tax_folder /bigpool/shared/kraken_databases/k2_gtdb_genome_reps_20250609/taxonomy/ \
+              --output_file Kraken2_gtdb_20250609_taxa.dict
+
+python get_taxonomy_dict.py \
+              --tax_folder /bigpool/shared/kraken_databases/kraken2_microeuk_RefSeqV233/taxonomy/ \
+              --output_file Kraken2_RefSeqV233_taxa.dict
+```
+
+Next, we will use these and our Kraken outraw files create a file that contains all of the taxonomic annotations that we have obtained for each read within each sample:
+```bash
+parallel -j 12 'python merge_kraken.py \
+                       --reads kneaddata_out/{/.}_R1.fastq \
+                       --paired \
+                       --read_format fastq \
+                       --kraken_results RefSeqV220 kraken2_outraw_RefSeqV220/{/} Kraken2_RefSeqV220_taxa.dict True \
+                       --kraken_results GTDB_r226 kraken2_outraw_GTDBr226/{/} Kraken2_gtdb_20250609_taxa.dict False \
+                       --kraken_results GTDB_r226_GeCoCheck kraken2_outraw_GTDBr226_GeCoCheck/{/} Kraken2_gtdb_20250609_taxa.dict False \
+                       --kraken_results MicroEukV233 kraken2_outraw_MicroEukV233/{/} Kraken2_RefSeqV233_taxa.dict True \
+                       --kraken_results MicroEukV233_GeCoCheck kraken2_outraw_MicroEukV233_GeCoCheck/{/} Kraken2_RefSeqV233_taxa.dict True \
+                       --output merged_taxonomy_output/{/.}.txt' ::: kraken2_outraw_RefSeqV214/*.kraken
+```
+You will note here that for each of the Kraken databases we have used, we give a database name, the path to the output file, the taxonomy dictionary, and a True/False line. This True/False is whether the taxonomy ID's correspond to NCBI taxonomy ID's - so this is True for the NCBI databases and False for GTDB. This means that the taxonomy ID's will be removed from the GTDB output as they are not meaningful. We have also given the GeCoCheck output as separate lines, as we may want to be able to compare the output across these databases, but you don't have to do this if you know that you won't want one. 
+
+Now, we will get the taxonomy that we want to use for each read. In our case, we want to:
+- use RefSeq V220 to determine which domain each read belongs to
+- use GTDB + GeCoCheck classifications for bacteria and archaeal reads (NCBI taxonomy ID's 2 and 2157, respectively)
+- use MicroEuk V233 + GeCoCheck classifications for all non-metazoan eukaryotes (NCBI taxonomy ID 2759 for eukaryotes and then we exclude 33208, metazoans)
+- use RefSeq V220 for viral reads (NCBI taxonomy ID 10238)
+- reads not classified with RefSeq V220 will use GTDB + GeCoCheck classifications (if there are any)
+
+Note that we could also choose to use RefSeq V220 for other Eukaryotic reads, but as we didn't run them through GeCoCheck and in most cases they aren't of interest to us, we haven't.
+
+And run this:
+```bash
+mkdir final_taxonomy
+python get_taxonomic_annotation.py \
+                --filter_db RefSeqV220 \
+                --unclassified GTDB_r226_GeCoCheck \
+                --tax_db GTDB_r226_GeCoCheck Bacteria 2 \
+                --tax_db GTDB_r226_GeCoCheck Archaea 2157 \
+                --tax_db MicroEukV233_GeCoCheck Non-metazoan_Eukaryotes 2759 33208 \
+                --tax_db RefSeqV220 Viruses 10238 \
+                --merged_file merged_taxonomy_output/156HA1.txt \
+                --output final_taxonomy/156HA1.txt
+```
+
+Now the final step is to combine these files for all samples:
+```bash
+python collate_taxonomic_annotation.py \
+                --folder final_taxonomy \
+                --output collated_final_taxonomy.csv
+```
+
 
 ## Authors
 
-**Authors:** Robyn Wright, Dhwani Desai, Gina Filloramo & André Comeau<br>
+**Authors:** Robyn Wright<br>
 **First created:** 2 June 2021<br>
-**Last updated:** 16 October 2026<br>
-**Based on initial versions by:** André Comeau ([Metagenomics Standard Operating Procedure v3](https://github.com/LangilleLab/microbiome_helper/wiki/Metagenomics-Standard-Operating-Procedure-v3)) and Robyn Wright ([Microbiome Helper 2 Annotation of reads with Kraken2 (and taxonomic profiling with Bracken)](https://github.com/LangilleLab/microbiome_helper/wiki/Microbiome-Helper-2-Annotation-of-reads-with-Kraken2-(and-taxonomic-profiling-with-Bracken)))
+**Last updated:** 3 December 2026<br>
+**Based on initial versions by:** André Comeau ([Metagenomics Standard Operating Procedure v3](https://github.com/LangilleLab/microbiome_helper/wiki/Metagenomics-Standard-Operating-Procedure-v3)) and Robyn Wright ([Microbiome Helper 2 Annotation of reads with Kraken2 (and taxonomic profiling with Bracken)](https://github.com/LangilleLab/microbiome_helper/wiki/Microbiome-Helper-2-Annotation-of-reads-with-Kraken2-(and-taxonomic-profiling-with-Bracken))) with Dhwani Desai & Gina Filloramo
 
 <img src="/assets/images/MicrobiomeHelperLogo.png" alt="Microbiome Helper logo" style="width: 50%; height: auto;">

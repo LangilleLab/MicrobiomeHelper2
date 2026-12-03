@@ -26,6 +26,7 @@ if (sT) {
   }
   btn.addEventListener("keydown", closeSidebarOnEscape);
   document.getElementById("sideBar").addEventListener("keydown", closeSidebarOnEscape);
+  btn.hidden = false;
 } else if (btn) {
   // ToC was requested but no toc produced
   // Clean up DOM
@@ -59,29 +60,6 @@ function closeSideBar() {
   btn.style.marginLeft = "0";
   btn.setAttribute("aria-expanded", "false");
 }
-
-// Put anchors on headings
-heads.forEach(function (currentValue) {
-  var thish = currentValue;
-  var id = thish.id;
-  if (id) {
-    var anchor = document.createElement("a");
-    var sp = document.createElement("span");
-    var ic = document.createElement("i");
-    anchor.classList.add("chulapa-header-link", "ml-2",
-      "chulapaDateSocial");
-    anchor.href = "#" + id;
-    sp.innerHTML = "Permalink";
-    sp.classList.add("sr-only");
-    ic.classList.add("fas", "fa-link", "fa-2xs", "align-middle");
-    anchor.append(sp, ic);
-    anchor.title = "Permalink";
-    thish.append(anchor);
-  } else {
-    console.log("Heading :" + thish.innerHTML +
-      " does not have id. Can't place anchor here");
-  }
-});
 
 // Track the reading position without changing focus or anchor navigation.
 (function () {
@@ -237,11 +215,16 @@ ch_clipboard_setup(main);
 function tooltipTrigger(button) {
   if (typeof $ !== "function") return null;
   var trigger = $(button);
-  return trigger && typeof trigger.tooltip === "function" ? trigger : null;
+  if (!trigger || typeof trigger.tooltip !== "function") return null;
+  try {
+    trigger.tooltip();
+    return trigger;
+  } catch {
+    return null;
+  }
 }
 if (typeof $ === "function") $(function () {
-  var trigger = tooltipTrigger("[data-toggle='tooltip']");
-  if (trigger) trigger.tooltip();
+  tooltipTrigger("[data-toggle='tooltip']");
 });
 
 function showTooltip(thisbtn, message) {

@@ -24,57 +24,194 @@ We pull out the SCGs from these representative genomes, and you could use simila
 
 ## Requirements
 
+We are assuming here that you are already familiar with the command line and can install these packages for yourself. You will need the following conda environments:
+
+* `hmm annotation` - environment containing Biopython, Clustal omega, HMMER, RAxML, EPA-ng, GAPPA, Castor, Pandas, & ete3
+
+See our [server setup tutorial](/docs/tutorials/2026-server-setup/) for more information. 
+
 ### Data needed
+
+* Contigs, MAGs/genomes or reads for searching for the gene(s) of interest
+* Fasta file containing representative sequences of gene of interest (example file [here](https://kronos.pharmacology.dal.ca:8080/public_files/MH2/hmm_annotation/alkB_nt.fasta))
+* HMMs of single copy genes (these are [here](https://kronos.pharmacology.dal.ca:8080/public_files/MH2/hmm_annotation/single_copy_genes/))
+* Genus representatives to be used as a sanity check (these are [here](https://kronos.pharmacology.dal.ca:8080/public_files/MH2/hmm_annotation/genus_genomes.tar.gz))
+
+Note that the genus representatives were created by:
+* Downloading all GTDB genomes
+* Identifying a representative of each genus at random
+
+The single copy genes HMMs were created using these genus representatives by getting sequences matching the SCG names from the NCBI annotations and creating HMMs in the same way as described below for a gene of interest. 
 
 ### Scripts needed
 
+* filter_hits.py
+* check_alignment.py
+* get_known_tips.py
+* distance_to_reference.R
+
+These can all be found [here](https://kronos.pharmacology.dal.ca:8080/public_files/MH2/scripts/).
+
 ## 1. Creating the Hidden Markov Model with a gene of interest
 
-### 1.1. Make Multiple Sequence Alignments using Clustal Omega
+First activate the environment that we will be using:
+```bash
+conda activate hmm_annotation
+```
 
-### 1.2. Build HMMs with HMMER (hmmbuild)
+Align the sequence file with Clustal Omega:
+```bash
+clustalo --in=alkB_nt.fasta --out=alkB_nt.sto --force --outfmt=st --wrap=80 --threads 24
+```
 
-### 1.3. Make phylogenetic trees with gene of interest
+Convert the alignment to aligned fasta format:
+```bash
+esl-reformat -o alkB_nt.afa afa alkB_nt.sto
+```
 
-## 2. Download representative genomes and create SCG HMMs
+Build HMMs with HMMER (hmmbuild):
+```bash
+hmmbuild --cpu 24 alkB_nt.hmm alkB_nt.sto
+```
 
-### 2.1. Get representative genomes
+**Optional** build tree with RAxML:
+```bash
+mkdir raxml_trees
+raxml-ng --all --msa alkB_nt.afa --model GTR+G --prefix raxml_trees/alkB_nt --seed 12345 --threads 24 --bs-trees autoMRE
+```
+Note that this step is only necessary if you would like to be able to use the phylogenetic tree for validation in some of the later steps.
 
-### 2.2. Get sequences matching SCG names from representative genomes
+## 2. Validate HMM with gene of interest and SCG HMMs
 
-### 2.3. Make Multiple Sequence Alignments using Clustal Omega
+In this next step, we will validate our HMM with a gene of interest and the SCG HMMs. While here you could use all of the genus genomes if you like, I would recommend using a few genomes where you are expecting to find your gene of interest (maybe some of the genomes that you took the sequences used to construct the HMM from) and a few where you would not expect to find it. 
 
-### 2.4. Build HMMs with HMMER (hmmbuild)
+I will assume that you'll put some selected genomes in a folder called `select_genomes`.
 
-## 3. Validate HMM with gene of interest and SCG HMMs
+## 2.1. Search SCGs in genomes
 
-### 3.1. Search in genomes using HMMER (hmmsearch) with SCGs
+Search in genomes using HMMER:
+```bash
+mkdir hmmsearch_SCG_select_genomes
+parallel -j 4 --eta 'hmmsearch --cpu 12 --tblout hmmsearch_SCG_select_genomes/{1/.}-{2/.}.out {1} {2}' ::: single_copy_genes/*.hmm ::: 
+select_genomes/*
+```
 
-#### 3.1.1. Run hmmsearch in genomes
+Filter hits e-value <10<sup>-25</sup> from output:
+```bash
+mkdir SCG_hits_select_genomes
+parallel -j 12 --eta 'python /home/shared/MH2/scripts/filter_hits.py -hf hmmsearch_SCG_select_genomes/{1/.}-{2/.}.out -g {1/.} -sn {2/.} -o SCG_hits_select_genomes/{1/.}-{2/.}.hits' ::: single_copy_genes/*.hmm ::: select_genomes/*
+```
 
-#### 3.1.2. Filter hits e-value <10<sup>-25</sup> from output
+Make count table:
+```bash
+cat SCG_hits_select_genomes/* > SCG_hits_select_genomes.hits
+```
+And check whether this is the expected number of hits per genome (i.e. we're expecting a median of 1 hit per genome)
 
-### 3.2. Search in genomes using HMMER (hmmsearch) with gene of interest
+Note that some of these always seem to give more hits... we took these genes from those used by Delmont et al., as mentioned above, but this is what you can expect in our experience:
+| Gene    | Median copies      |
+|---------|-----------|
+| ArgS   | 1  |
+| CysS     | 1 |
+| Ffh | 2 |
+| FtsY | 2 |
+| LeuS | 1 |
+| PheS | 1 |
+| SerS | 1 |
+| TsaD | 1 |
+| ValS | 3 |
+| YchF | 1 |
 
-#### 3.2.1. Run hmmsearch in genomes
+## 2.2. Search gene of interest in genomes
 
-#### 3.2.2. Filter hits e-value <10<sup>-25</sup> from output
+Search in genomes using HMMER:
+```bash
+mkdir hmmsearch_select_genomes
+parallel -j 4 --eta 'hmmsearch --cpu 12 --tblout hmmsearch_select_genomes/{1.}-{2/.}.out {1} {2}' ::: alkB_nt.hmm ::: select_genomes/*
+```
 
-### 3.3. Verify that hits to gene of interest are valid
+Filter hits e-value <10<sup>-25</sup> from output:
+```bash
+mkdir hmm_hits_select_genomes
+parallel -j 12 --eta 'python /home/shared/MH2/scripts/filter_hits.py -hf hmmsearch_select_genomes/{1/.}-{2/.}.out -g {1/.} -sn {2/.} -o hmm_hits_select_genomes/{1/.}-{2/.}.hits -f --in_fasta {2} --out_fasta hmm_hits_select_genomes/{1/.}-{2/.}.fasta' ::: alkB_nt.hmm ::: select_genomes/*```
+```
 
-#### 3.3.1. Align hit sequences against reference sequences using Clustal Omega
+Combine counts:
+```bash
+cat hmm_hits_select_genomes/*hits > alkB_hits_select_genomes.hits
+```
 
-#### 3.3.2. Discard hit sequences that don't align well with reference
+Combine sequences:
+```bash
+cat hmm_hits_select_genomes/*fasta > alkB_hits_select_genomes.fasta
+```
 
-#### 3.3.3. Insert hit sequences into reference tree with EPA-NG
+## 2.3. Verify that hits to gene of interest are valid
 
-#### 3.3.4. Get distances to the nearest reference tips in tree using castor
+Align hit sequences against reference sequences:
+```bash
+clustalo --in=alkB_hits_select_genomes.fasta --out=alkB_hits_select_genomes.afa --force --outfmt=a2m --threads 24 --profile1 alkB_nt.afa 
+```
 
-#### 3.3.5. Visualise tree
+And filter aligned output file to include only hits (not reference sequences):
+```{bash, eval=FALSE}
+python get_hit_aligned_only.py -i alkB_hits_select_genomes.afa -r alkB_nt.afa -o alkB_hits_select_genomes_only.afa
+```
 
-## 4. Use validated HMMs to search reads/contigs/genomes of interest
+Discard hit sequences that don't align well with reference:
+```bash
+
+```
+
+**Optional** insert hit sequences into reference tree with EPA-NG:
+```bash
+
+```
+
+**Optional** get distances to the nearest reference tips in tree using castor:
+```bash
+
+```
+
+**Optional** visualise tree:
+```bash
+
+```
+
+## 3. Use validated HMMs to search reads/contigs/genomes of interest
+
+If you are using contigs/genomes (or long reads) then you will need to run Prodigal for gene calling first:
+```bash
+cd ..
+mkdir mags_prodigal
+mkdir contigs_prodigal
+
+parallel -j 24 --eta 'prodigal -i {} -o mags_prodigal/{/.}.genes -d mags_prodigal/{/}' ::: MAG_fasta_nr/*
+prodigal -i contigs/SW_contigs_not_in_MAGs.fasta -d contigs_prodigal/SW_contigs_not_in_MAGs.genes -d contigs_prodigal/SW_contigs_not_in_MAGs.fasta -p meta
+prodigal -i contigs/WWTP_contigs_not_in_MAGs.fasta -d contigs_prodigal/WWTP_contigs_not_in_MAGs.genes -d contigs_prodigal/WWTP_contigs_not_in_MAGs.fasta -p meta
+```
+
+I have been running this on MAGs, contigs, and reads, so will show this for all of these below. 
 
 ### 4.1. Run hmmsearch with SCGs
+
+Run this in contigs first:
+```bash
+mkdir hmmsearch_contigs
+parallel -j 2 --eta 'hmmsearch --cpu 24 --tblout hmmsearch_contigs/{1/.}-{2/.}.out {1} {2}' ::: single_copy_genes/*.hmm ::: contigs_prodigal/*.fasta
+```
+
+Next run this in MAGs:
+```bash
+mkdir hmmsearch_mags
+parallel -j 4 --eta 'hmmsearch --cpu 12 --tblout hmmsearch_mags/{1/.}-{2/.}.out {1} {2}' ::: single_copy_genes/*.hmm ::: mags_prodigal/*.fa
+```
+
+And now run this in reads:
+```bash
+mkdir hmmsearch_reads
+parallel -j 4 --eta 'hmmsearch --cpu 12 --tblout hmmsearch_reads/{1/.}-{2/.}.out {1} {2}' ::: single_copy_genes/*.hmm ::: cat_reads/*.fasta
+```
 
 ### 4.2. Filter SCG hits e-value <10<sup>-25</sup> from output
 
