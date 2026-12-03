@@ -467,6 +467,10 @@ python collate_taxonomic_annotation.py \
                 --output collated_final_taxonomy.csv
 ```
 
+> <i class="fa-solid fa-circle-exclamation"></i> Note that if you have run this workflow with the paired option then the numbers in this final table are pairs of reads, so double these for the total number of forward and reverse reads.
+{: .alert .alert-primary .p-3}
+
+
 
 ## Authors
 
